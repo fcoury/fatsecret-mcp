@@ -17,7 +17,11 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { config } from "./config.js";
 import { logger } from "./logger.js";
-import { metricsRegistry } from "./metrics.js";
+import {
+  httpRequestDuration,
+  httpRequestsTotal,
+  metricsRegistry,
+} from "./metrics.js";
 import { FatSecretClient } from "./fatsecret.js";
 import { dataTools, handleDataTool } from "./tools.js";
 import { initAuthSchema, SingleUserOAuthProvider } from "./oauth.js";
@@ -71,6 +75,18 @@ const resourceUrl = new URL(MCP_PATH, issuerUrl);
 
 const app = express();
 app.set("trust proxy", TRUSTED_PROXY_HOPS);
+
+const UNMATCHED_ROUTE = "unmatched";
+
+app.use((req, res, next) => {
+  const stopTimer = httpRequestDuration.startTimer();
+  res.on("finish", () => {
+    const route = req.route?.path ? req.baseUrl + req.route.path : UNMATCHED_ROUTE;
+    stopTimer({ method: req.method, route });
+    httpRequestsTotal.inc({ method: req.method, route, status: res.statusCode });
+  });
+  next();
+});
 
 app.get("/health", (_req, res) => {
   res.type("text").send("ok");

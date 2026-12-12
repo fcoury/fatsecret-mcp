@@ -1,4 +1,10 @@
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import {
+  OUTCOME_ERROR,
+  OUTCOME_OK,
+  toolCallDuration,
+  toolCallsTotal,
+} from "./metrics.js";
 import { FATSECRET_API_URL, FatSecretClient } from "./fatsecret.js";
 import {
   addIsoDates,
@@ -560,10 +566,32 @@ function checkAuthStatus(client: FatSecretClient) {
  * Dispatches a call to one of `dataTools`. Throws McpError(MethodNotFound)
  * for any other tool name so callers can chain their own tools before it.
  */
+const UNKNOWN_TOOL_LABEL = "unknown";
+const dataToolNames = new Set(dataTools.map((tool) => tool.name));
+
+/** Entry point for every data tool call (HTTP and stdio); records its metrics. */
 export async function handleDataTool(
   client: FatSecretClient,
   name: string,
   args: any = {},
+) {
+  const tool = dataToolNames.has(name) ? name : UNKNOWN_TOOL_LABEL;
+  const stopTimer = toolCallDuration.startTimer({ tool });
+  let outcome = OUTCOME_ERROR;
+  try {
+    const result = await runDataTool(client, name, args);
+    outcome = OUTCOME_OK;
+    return result;
+  } finally {
+    stopTimer();
+    toolCallsTotal.inc({ tool, outcome });
+  }
+}
+
+async function runDataTool(
+  client: FatSecretClient,
+  name: string,
+  args: any,
 ) {
   const operation = toolCatalog.find((entry) => entry.name === name);
   if (operation) {

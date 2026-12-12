@@ -16,6 +16,7 @@ import type {
   OAuthClientInformationFull,
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
+import { oauthRefreshFailuresTotal } from "./metrics.js";
 
 export const AUTH_CODE_TTL_SECONDS = 10 * 60;
 export const ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
@@ -238,6 +239,19 @@ ${hidden}
     refreshToken: string,
     scopes?: string[],
   ): Promise<OAuthTokens> {
+    try {
+      return this.rotateRefreshToken(client, refreshToken, scopes);
+    } catch (err) {
+      oauthRefreshFailuresTotal.inc();
+      throw err;
+    }
+  }
+
+  private rotateRefreshToken(
+    client: OAuthClientInformationFull,
+    refreshToken: string,
+    scopes?: string[],
+  ): OAuthTokens {
     const row = this.db
       .prepare(
         "DELETE FROM tokens WHERE token_hash = ? AND kind = 'refresh' RETURNING *",

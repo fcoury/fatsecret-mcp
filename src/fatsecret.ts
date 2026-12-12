@@ -1,6 +1,12 @@
 import crypto from "crypto";
 import fetch from "node-fetch";
 import querystring from "querystring";
+import {
+  fatsecretRequestDuration,
+  fatsecretRequestsTotal,
+  OUTCOME_ERROR,
+  OUTCOME_OK,
+} from "./metrics.js";
 
 export interface FatSecretConfig {
   clientId: string;
@@ -82,6 +88,20 @@ export class FatSecretClient {
       .digest("base64");
   }
 
+  /** The only place requests leave for FatSecret; a transport failure or non-2xx status counts as an error. */
+  private async send(url: string, options: any) {
+    const stopTimer = fatsecretRequestDuration.startTimer();
+    let outcome = OUTCOME_ERROR;
+    try {
+      const response = await this.fetchImpl(url, options);
+      if (response.ok) outcome = OUTCOME_OK;
+      return response;
+    } finally {
+      stopTimer();
+      fatsecretRequestsTotal.inc({ outcome });
+    }
+  }
+
   /** Signs and sends a request, returning parsed JSON (or a parsed query string). */
   private async signedRequest(
     method: string,
@@ -126,7 +146,7 @@ export class FatSecretClient {
       options.body = querystring.stringify(allParams);
     }
 
-    const response = await this.fetchImpl(requestUrl, options);
+    const response = await this.send(requestUrl, options);
     const text = await response.text();
 
     if (!response.ok) {
@@ -156,7 +176,7 @@ export class FatSecretClient {
     oauthParams.oauth_signature = this.generateSignature(
       "POST", url, oauthParams, this.config.clientSecret,
     );
-    const response = await this.fetchImpl(`${url}?${querystring.stringify(oauthParams)}`, {
+    const response = await this.send(`${url}?${querystring.stringify(oauthParams)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
