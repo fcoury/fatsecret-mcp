@@ -1,0 +1,58 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: fatsecret-mcp
+  namespace: fatsecret
+  labels:
+    app: fatsecret-mcp
+spec:
+  groups:
+    - name: fatsecret-mcp.tools
+      rules:
+        - alert: FatsecretMcpToolErrorsHigh
+          expr: |
+            sum(rate(mcp_tool_calls_total{namespace="fatsecret", outcome="error"}[15m]))
+              / sum(rate(mcp_tool_calls_total{namespace="fatsecret"}[15m])) > 0.2
+            and
+            sum(rate(mcp_tool_calls_total{namespace="fatsecret"}[15m])) > 0.01
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "fatsecret-mcp: понад 20% викликів інструментів завершуються помилкою"
+            description: "Частка помилок серед викликів MCP-інструментів за 15 хвилин: {{ $value | humanizePercentage }}."
+    - name: fatsecret-mcp.upstream
+      rules:
+        - alert: FatsecretMcpApiErrorsHigh
+          expr: |
+            sum(rate(fatsecret_api_requests_total{namespace="fatsecret", outcome="error"}[15m]))
+              / sum(rate(fatsecret_api_requests_total{namespace="fatsecret"}[15m])) > 0.3
+            and
+            sum(rate(fatsecret_api_requests_total{namespace="fatsecret"}[15m])) > 0.01
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "fatsecret-mcp: понад 30% запитів до FatSecret API невдалі"
+            description: "Частка невдалих запитів до FatSecret API за 15 хвилин: {{ $value | humanizePercentage }}."
+    - name: fatsecret-mcp.auth
+      rules:
+        - alert: FatsecretMcpOAuthRefreshFailed
+          expr: |
+            sum(increase(oauth_refresh_failures_total{namespace="fatsecret"}[15m])) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "fatsecret-mcp: збій оновлення OAuth-токена"
+            description: "Невдалих оновлень refresh-токена за 15 хвилин: {{ $value | humanize }}."
+    - name: fatsecret-mcp.logs
+      rules:
+        - alert: FatsecretMcpErrorLogSpike
+          expr: |
+            sum(rate(errors_total{namespace="fatsecret"}[5m])) > 0.1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "fatsecret-mcp: сплеск помилок у логах"
+            description: "Помилок у логах за секунду (5 хвилин): {{ $value | humanize }}."
